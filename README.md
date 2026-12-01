@@ -1,44 +1,36 @@
-# Sistem Auto Poster — Liputan KabarKota (Full Otomatis via GitHub)
+# Panduan Setup 2 Repositori (Public + Private)
 
-Paket ini menjalankan generator poster berita **secara otomatis penuh di GitHub** tanpa server/VPS berbayar:
-
-1. **Otomatis Penuh (GitHub Actions):** Setiap **15 menit**, GitHub mengecek artikel terbaru di `liputankabarkota.com`, mengambil judul dan foto utamanya, memasangnya ke bingkai transparan `template.png`, lalu menyimpan hasilnya di folder `posters/` dan (opsional) **mengirim langsung ke Telegram Anda**.
-2. **Galeri & Tombol 1-Klik di Blogger (GitHub Pages):** Semua poster yang sudah jadi otomatis tampil di halaman web GitHub Pages Anda agar tinggal 1 klik unduh dari HP, dan Anda juga bisa memasang tombol langsung di artikel Blogger.
+Arsitektur ini memisahkan pengolahan data berat (gratis tanpa batas di **Repo Public**) dari akun & cookie Selenium (aman tertutup di **Repo Private**).
 
 ---
 
-## Cara Pasang (5 Menit)
+## Langkah 1 — Buat Repo 2 (PRIVATE)
+1. Buat repositori baru di GitHub dengan nama misalnya **`bot-poster-private`** dan pilih **Private**.
+2. Ekstrak **`repo2-private-bot-poster.zip`**, lalu unggah seluruh isinya ke repo Private tersebut:
+   * `.github/workflows/post-sosmed.yml`
+   * `run_post.py`
+   * `social_selenium.py`
+3. Di Repo Private, buka **Settings → Secrets and variables → Actions → Repository secrets**, tambahkan:
+   * `FB_COOKIES_JSON` → JSON hasil ekspor Cookie-Editor dari akun Facebook Profil Anda.
+   * `FB_PAGE_URL` *(opsional)* → kosongkan saja (otomatis memakai `https://www.facebook.com/` untuk Facebook Profil langsung).
+   * `TIKTOK_COOKIES_JSON` *(opsional)* → JSON hasil ekspor Cookie-Editor dari TikTok Anda.
 
-### Langkah 1 — Upload ke GitHub
-1. Buat repositori baru di GitHub (contoh: `auto-poster-kabarkota`, pilih **Public** agar GitHub Actions & GitHub Pages gratis penuh).
-2. Ekstrak file ZIP ini di komputer/HP Anda, lalu upload **seluruh isinya** (termasuk folder `.github/workflows/auto-poster.yml`, `generate_posters.py`, `template.png`, `index.html`, dan `processed.json`) ke repositori tersebut.
+## Langkah 2 — Buat Token Penghubung (PAT)
+1. Di GitHub klik foto profil pojok kanan atas → **Settings** → gulir paling bawah → **Developer settings**.
+2. Klik **Personal access tokens → Fine-grained tokens → Generate new token**.
+3. Isi nama token (misal `trigger-private-poster`), pilih **Only select repositories** → pilih **`bot-poster-private`**.
+4. Pada **Repository permissions**, ubah **Contents** menjadi **Read and write**, lalu klik **Generate token** dan **salin tokennya**.
 
-### Langkah 2 — Aktifkan Izin & Jalankan Otomatis
-1. Di repositori GitHub, buka **Settings → Actions → General**.
-2. Pada bagian **Workflow permissions**, pilih **Read and write permissions**, lalu klik **Save**.
-3. Buka tab **Actions** → klik **Auto Generate Poster Liputan KabarKota** → klik **Run workflow** untuk percobaan pertama.
-   * Anda juga bisa mengisi kolom `article_url` saat klik **Run workflow** jika ingin langsung memproses satu link berita tertentu.
-4. Setelah selesai, semua poster jadi akan otomatis muncul di folder `posters/`.
+## Langkah 3 — Update Repo 1 (PUBLIC: `liputankabarkota/bot-sosmed`)
+1. Ekstrak **`repo1-public-bot-sosmed.zip`**, lalu unggah/timpa 3 file berikut di repo Public Anda:
+   * `.github/workflows/auto-poster.yml`
+   * `generate_posters.py`
+   * `trigger_private_repo.py`
+2. Di Repo Public, buka **Settings → Secrets and variables → Actions → Repository secrets**, tambahkan 2 secret baru:
+   * `PRIVATE_REPO` → isi `liputankabarkota/bot-poster-private` (sesuaikan jika nama repo Private Anda berbeda).
+   * `PRIVATE_REPO_TOKEN` → tempel token dari Langkah 2.
 
-### Langkah 3 — Aktifkan GitHub Pages (Galeri HP & Generator Manual)
-1. Buka **Settings → Pages**.
-2. Pada **Branch**, pilih `main` dan folder `/ (root)`, lalu klik **Save**.
-3. Buka alamat GitHub Pages Anda (misal `https://username.github.io/auto-poster-kabarkota/`).
-
-### Langkah 4 (Opsional) — Kirim Poster Otomatis ke Telegram
-Agar setiap berita baru langsung masuk ke HP Anda sebagai foto siap unggah ke IG/FB/TikTok:
-1. Buat bot Telegram lewat `@BotFather` untuk mendapatkan **Bot Token**, dan cek **Chat ID** Anda lewat `@userinfobot` (atau ID grup/channel redaksi).
-2. Di GitHub, buka **Settings → Secrets and variables → Actions → New repository secret**, lalu tambahkan dua secret:
-   * `TELEGRAM_BOT_TOKEN`
-   * `TELEGRAM_CHAT_ID`
-
-### Langkah 5 (Opsional) — Tombol di Template Blogger
-Buka **Blogger → Tema → Edit HTML**, tempelkan kode berikut di area postingan (`<b:includable id='post' ...>`), ganti `URL_GITHUB_PAGES_ANDA`:
-
-```xml
-<a expr:href='&quot;https://URL_GITHUB_PAGES_ANDA/?judul=&quot; + data:post.title + &quot;&amp;foto=&quot; + data:post.firstImageUrl'
-   target='_blank'
-   style='display:inline-block;padding:8px 14px;background:#0284c7;color:#fff;border-radius:6px;text-decoration:none;font-weight:bold;font-size:13px;margin:8px 0;'>
-  Buat Poster Berita
-</a>
-```
+## Langkah 4 — Uji Coba
+Buka tab **Actions** di Repo Public (`bot-sosmed`) → **Run workflow** → tempel 1 link berita di `article_url` → klik **Run workflow**.
+1. Repo Public akan membuat poster + ringkasan Ollama + kirim ke Telegram.
+2. Begitu selesai, Repo Private otomatis menyala sendiri dan memposting ke **Facebook Profil** & **TikTok**!
