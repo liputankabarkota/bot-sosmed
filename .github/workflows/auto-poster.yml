@@ -1,13 +1,13 @@
-name: Auto Generate Poster Liputan KabarKota
+name: Auto Generate Poster Liputan KabarKota (Public)
 
 on:
   schedule:
-    # Berjalan otomatis setiap 15 menit
+    # Gratis tanpa batas di repo Public (cek tiap 15 menit)
     - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
       article_url:
-        description: 'Opsional: tempel link artikel tertentu untuk langsung dibuat posternya'
+        description: 'Opsional: tempel link artikel tertentu untuk langsung diproses'
         required: false
         default: ''
 
@@ -17,6 +17,9 @@ permissions:
 concurrency:
   group: auto-poster-main
   cancel-in-progress: false
+
+env:
+  OLLAMA_MODEL: gemma3:4b
 
 jobs:
   build-posters:
@@ -30,22 +33,60 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Install font Roboto Condensed & dependensi Python
+      - name: Install dependensi dasar Python
+        run: pip install --quiet pillow requests beautifulsoup4
+
+      - name: Cek cepat apakah ada berita baru
+        id: check
+        env:
+          BLOG_URL: https://www.liputankabarkota.com
+          ARTICLE_URL: ${{ github.event.inputs.article_url }}
+        run: |
+          if python generate_posters.py --check-only; then
+            echo "has_new=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_new=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install font Roboto Condensed (hanya jika ada berita baru)
+        if: steps.check.outputs.has_new == 'true'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq fonts-roboto
-          pip install --quiet pillow requests
+          sudo apt-get install -y -qq fonts-roboto zstd
 
-      - name: Jalankan Generator Poster Otomatis
+      - name: Pulihkan cache model Ollama (${{ env.OLLAMA_MODEL }})
+        if: steps.check.outputs.has_new == 'true'
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-model-${{ env.OLLAMA_MODEL }}-v1
+
+      - name: Install & jalankan Ollama (${{ env.OLLAMA_MODEL }})
+        if: steps.check.outputs.has_new == 'true'
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          ollama serve > /tmp/ollama.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -s http://127.0.0.1:11434/api/tags > /dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          ollama pull "${OLLAMA_MODEL}"
+
+      - name: Jalankan Generator Poster, Ollama & Telegram
+        if: steps.check.outputs.has_new == 'true'
         env:
           BLOG_URL: https://www.liputankabarkota.com
           ARTICLE_URL: ${{ github.event.inputs.article_url }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          OLLAMA_HOST: http://127.0.0.1:11434
+          OLLAMA_MODEL: ${{ env.OLLAMA_MODEL }}
         run: python generate_posters.py
 
-      - name: Simpan poster baru ke repositori GitHub
+      - name: Simpan poster baru ke Repo Public
+        if: steps.check.outputs.has_new == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
@@ -55,5 +96,12 @@ jobs:
             git pull --rebase --autostash origin main
             git push
           else
-            echo "Tidak ada artikel baru."
+            echo "Tidak ada perubahan untuk disimpan."
           fi
+
+      - name: Picu Repo Private (Selenium FB Profil & TikTok)
+        if: steps.check.outputs.has_new == 'true'
+        env:
+          PRIVATE_REPO: ${{ secrets.PRIVATE_REPO }}
+          PRIVATE_REPO_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: python trigger_private_repo.py
