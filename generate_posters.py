@@ -158,23 +158,23 @@ def generate_summary_ollama(title: str, full_text: str) -> str:
 
     prompt = (
         "Kamu adalah editor media sosial untuk portal berita Liputan KabarKota.\n"
-        "Sunting dan ringkas isi berita di bawah ini menjadi TEPAT 1 paragraf singkat yang simpel "
-        "(2 sampai 3 kalimat, maksimal 360 karakter) untuk caption Telegram dan media sosial.\n"
+        "Sunting dan ringkas isi berita di bawah ini menjadi 1 paragraf PENDEK dan padat "
+        "(cukup 1 sampai 2 kalimat saja, MAKSIMAL 240 karakter) untuk caption media sosial.\n"
         "Aturan WAJIB:\n"
-        "1. Gunakan HANYA fakta yang tertulis di dalam isi berita. DILARANG menambah nama, angka, tanggal, lokasi, atau kesimpulan yang tidak ada di berita.\n"
-        "2. Gunakan bahasa Indonesia jurnalistik yang natural, manusiawi, mengalir, dan enak dibaca.\n"
-        "3. Tulis langsung sebagai 1 paragraf utuh (tanpa poin-poin, tanpa awalan 'LIPUTAN KABAR KOTA ... -', tanpa kata 'Ringkasan:', tanpa tulisan 'Sumber : ...', dan tanpa tanda kutip pembuka).\n"
-        "4. Jangan sekadar menyalin judul mentah-mentah, dan jangan gunakan hashtag atau emoji.\n\n"
+        "1. Gunakan HANYA fakta yang tertulis di dalam isi berita. DILARANG menambah fakta baru.\n"
+        "2. Gunakan bahasa Indonesia yang natural, langsung ke inti berita, dan enak dibaca.\n"
+        "3. Tulis sebagai 1 paragraf utuh tanpa poin-poin, tanpa awalan 'LIPUTAN KABAR KOTA ... -', tanpa kata 'Ringkasan:', tanpa 'Sumber : ...', dan tanpa tanda kutip.\n"
+        "4. Jangan gunakan hashtag atau emoji.\n\n"
         f"Judul Berita: {title}\n\n"
-        f"Isi Berita Lengkap:\n{full_text[:6000]}\n\n"
-        "Tulis ringkasan 1 paragraf sekarang:"
+        f"Isi Berita Lengkap:\n{full_text[:4500]}\n\n"
+        "Tulis ringkasan pendek (1-2 kalimat, maks 240 karakter):"
     )
 
     payload = {
         "model": OLLAMA_MODEL,
         "prompt": prompt,
         "stream": False,
-        "options": {"temperature": 0.2, "top_p": 0.85, "num_predict": 200},
+        "options": {"temperature": 0.2, "top_p": 0.85, "num_predict": 120},
     }
 
     try:
@@ -186,7 +186,7 @@ def generate_summary_ollama(title: str, full_text: str) -> str:
             ai_text = re.sub(r"\s+", " ", ai_text).strip(' "\'')
             if len(ai_text) >= 40:
                 print(f"  [Ollama:{OLLAMA_MODEL}] Ringkasan berhasil dibuat ({len(ai_text)} karakter).")
-                return ai_text
+                return clean_summary(ai_text, max_chars=260)
         else:
             print(f"  [Ollama] Gagal ({resp.status_code}): {resp.text[:160]}")
     except Exception as exc:
@@ -347,15 +347,14 @@ def download_image(url: str) -> Image.Image:
 
 
 def build_social_caption(title: str, summary: str, link: str, max_len: int = 1024) -> str:
-    clean_caption_title = re.sub(r"^Liputan\s+Kabar\s*Kota\s*[-–—:]\s*", "", title, flags=re.I).strip()
-    header = f"📰 Liputan Kabar Kota - {clean_caption_title}"
-    footer = f"\n\n🔗 Baca selengkapnya:\n{link}"
-    if summary:
-        max_summary_len = max_len - len(header) - len(footer) - 2
+    """Format caption tanpa judul: hanya ringkasan pendek + Baca selengkapnya + link."""
+    footer = f"Baca selengkapnya:\n{link}" if link else ""
+    if summary and footer:
+        max_summary_len = max_len - len(footer) - 2
         if max_summary_len > 40:
-            trimmed_summary = clean_summary(summary, max_chars=max_summary_len)
-            return f"{header}\n\n{trimmed_summary}{footer}"[:max_len]
-    return f"{header}{footer}"[:max_len]
+            trimmed_summary = clean_summary(summary, max_chars=min(260, max_summary_len))
+            return f"{trimmed_summary}\n\n{footer}"[:max_len]
+    return (clean_summary(summary, max_chars=260) or footer)[:max_len]
 
 
 def send_to_telegram(image_path: Path, title: str, summary: str, link: str) -> None:
